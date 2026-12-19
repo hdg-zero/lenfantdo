@@ -1,8 +1,29 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun signingProp(envKey: String, localKey: String = envKey): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(localKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = signingProp("SIGNING_STORE_FILE") ?: "keystore/plees_keystore.jks"
+val releaseStoreFile = file(releaseStoreFilePath)
+val releaseStorePassword = signingProp("SIGNING_STORE_PASSWORD")
+val releaseKeyAlias = signingProp("SIGNING_KEY_ALIAS")
+val releaseKeyPassword = signingProp("SIGNING_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.hdgdev.lenfantdo"
@@ -14,8 +35,8 @@ android {
         applicationId = "com.hdgdev.lenfantdo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20261001
-        versionName = "1.1.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 20261219
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ksp {
             arg("room.incremental", "true")
@@ -28,10 +49,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file("keystore/plees_keystore.jks")
-            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-            keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
@@ -46,7 +67,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (file("keystore/plees_keystore.jks").exists()) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
