@@ -71,7 +71,7 @@ object CircularTimeStatistics {
         val n = times.size
         val meanCos = sumCos / n
         val meanSin = sumSin / n
-        val r = sqrt(meanCos * meanCos + meanSin * meanSin)
+        val r = sqrt(meanCos * meanCos + meanSin * meanSin).coerceIn(0.0, 1.0)
 
         if (r < 1e-7) {
             // Direction is mathematically undefined (e.g. times perfectly opposed or uniformly distributed)
@@ -98,11 +98,13 @@ object CircularTimeStatistics {
 
         val circularVariance = (1.0 - r).coerceIn(0.0, 1.0)
         // Mardia & Jupp circular standard deviation: sqrt(-2 * ln(R)) in radians
-        val circularStdHours = if (r > 0.0 && r <= 1.0) {
-            val stdRadians = sqrt(-2.0 * ln(r.coerceAtMost(1.0 - 1e-15)))
-            (stdRadians / TWO_PI) * 24.0
-        } else {
-            null
+        val circularStdHours = when {
+            r >= 1.0 - 1e-15 -> 0.0
+            r > 0.0 -> {
+                val stdRadians = sqrt(-2.0 * ln(r))
+                (stdRadians / TWO_PI) * 24.0
+            }
+            else -> null
         }
 
         return CircularTimeSummary(

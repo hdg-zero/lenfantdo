@@ -6,6 +6,8 @@
 
 package com.hdgdev.lenfantdo.ui
 
+import com.hdgdev.lenfantdo.domain.analytics.RegularityLevel
+import com.hdgdev.lenfantdo.domain.analytics.SleepRegularityCalculator
 import com.hdgdev.lenfantdo.domain.model.SleepSession
 import com.hdgdev.lenfantdo.feature.insights.DailyChartBar
 import com.hdgdev.lenfantdo.ui.component.PeriodOption
@@ -72,34 +74,21 @@ class UiLogicTest {
     }
 
     @Test
-    fun regularityScore_computesAccuratePercentageAndLabel() {
-        fun computeScoreAndLabel(rBed: Double, rWake: Double): Pair<Int, String> {
-            val rCombined = (rBed + rWake) / 2.0
-            val score = (rCombined * 100.0).roundToInt().coerceIn(0, 100)
-            val label = when {
-                score >= 85 -> "Excellente"
-                score >= 70 -> "Bonne"
-                score >= 50 -> "Modérée"
-                else -> "Variable"
-            }
-            return Pair(score, label)
-        }
+    fun regularityScore_computesAccuratePercentageAndLevelFromSpread() {
+        assertEquals(100, SleepRegularityCalculator.scoreFromSpread(10.0))
+        assertEquals(RegularityLevel.EXCELLENT, SleepRegularityCalculator.levelFromScore(100))
 
-        val perfect = computeScoreAndLabel(1.0, 1.0)
-        assertEquals(100, perfect.first)
-        assertEquals("Excellente", perfect.second)
+        val goodScore = SleepRegularityCalculator.scoreFromSpread(45.0)
+        assertTrue("45 min SD should be Good (60..79), got $goodScore", goodScore in 60..79)
+        assertEquals(RegularityLevel.GOOD, SleepRegularityCalculator.levelFromScore(goodScore))
 
-        val good = computeScoreAndLabel(0.75, 0.77)
-        assertEquals(76, good.first)
-        assertEquals("Bonne", good.second)
+        val moderateScore = SleepRegularityCalculator.scoreFromSpread(70.0)
+        assertTrue("70 min SD should be Moderate (40..59), got $moderateScore", moderateScore in 40..59)
+        assertEquals(RegularityLevel.MODERATE, SleepRegularityCalculator.levelFromScore(moderateScore))
 
-        val moderate = computeScoreAndLabel(0.56, 0.60)
-        assertEquals(58, moderate.first)
-        assertEquals("Modérée", moderate.second)
-
-        val variable = computeScoreAndLabel(0.30, 0.40)
-        assertEquals(35, variable.first)
-        assertEquals("Variable", variable.second)
+        val irregularScore = SleepRegularityCalculator.scoreFromSpread(120.0)
+        assertEquals(0, irregularScore)
+        assertEquals(RegularityLevel.IRREGULAR, SleepRegularityCalculator.levelFromScore(irregularScore))
     }
 
     @Test

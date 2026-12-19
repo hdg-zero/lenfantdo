@@ -68,6 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hdgdev.lenfantdo.domain.analytics.RegularityLevel
+import com.hdgdev.lenfantdo.domain.analytics.RegularityResult
+import com.hdgdev.lenfantdo.domain.analytics.SocialJetlag
 import com.hdgdev.lenfantdo.ui.component.EmptyState
 import com.hdgdev.lenfantdo.ui.component.GlassCard
 import com.hdgdev.lenfantdo.ui.component.GlassPill
@@ -180,10 +183,13 @@ fun InsightsScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
-                        // 1. Hero Sleep Regularity Card (Frosted Glass)
+                        // 1. Hero Sleep Regularity & Synthesis Card (Frosted Glass)
                         HeroRegularityGlassCard(
-                            regularityScore = state.regularityScore,
+                            regularity = state.regularity,
                             regularityLabel = state.regularityLabel,
+                            synthesisSummary = state.synthesisSummary,
+                            shortestNightMs = state.shortestNightMs,
+                            longestNightMs = state.longestNightMs,
                             totalHoursSlept = state.totalHoursSlept,
                             trackedDays = analytics.coverage.trackedDaysCount,
                             totalCalendarDays = analytics.coverage.totalCalendarDays
@@ -250,6 +256,9 @@ fun InsightsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        val bedtimeSubtitle = state.bedtimeSdMinutes?.let { "± $it min" } ?: "Moyenne"
+                        val wakeSubtitle = state.wakeTimeSdMinutes?.let { "± $it min" } ?: "Moyenne"
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -257,7 +266,7 @@ fun InsightsScreen(
                             MetricCard(
                                 title = "Coucher",
                                 value = bedtimeText,
-                                subtitle = "Régulier",
+                                subtitle = bedtimeSubtitle,
                                 icon = Icons.Default.Bedtime,
                                 iconTint = WarmAmberTertiary,
                                 iconBackground = WarmAmberTertiary.copy(alpha = 0.2f),
@@ -266,7 +275,7 @@ fun InsightsScreen(
                             MetricCard(
                                 title = "Réveil",
                                 value = wakeTimeText,
-                                subtitle = "Stable",
+                                subtitle = wakeSubtitle,
                                 icon = Icons.Default.WbSunny,
                                 iconTint = Color(0xFFFBBF24),
                                 iconBackground = Color(0xFFFBBF24).copy(alpha = 0.2f),
@@ -274,13 +283,14 @@ fun InsightsScreen(
                             )
                         }
 
-                        // 4. Weekday vs Weekend Comparison
+                        // 4. Weekday vs Weekend Comparison & Social Jetlag
                         if (state.weekdayMeanHours != null && state.weekendMeanHours != null) {
                             Spacer(modifier = Modifier.height(14.dp))
                             WeekdayWeekendGlassCard(
                                 weekdayHours = state.weekdayMeanHours!!,
                                 weekendHours = state.weekendMeanHours!!,
-                                deltaMinutes = state.weekdayWeekendDeltaMinutes ?: 0
+                                deltaMinutes = state.weekdayWeekendDeltaMinutes ?: 0,
+                                socialJetlag = state.socialJetlag
                             )
                         }
 
@@ -308,12 +318,23 @@ fun InsightsScreen(
 
 @Composable
 private fun HeroRegularityGlassCard(
-    regularityScore: Int?,
+    regularity: RegularityResult?,
     regularityLabel: String?,
+    synthesisSummary: String?,
+    shortestNightMs: Long?,
+    longestNightMs: Long?,
     totalHoursSlept: Double,
     trackedDays: Long,
     totalCalendarDays: Long
 ) {
+    val accentColor = when (regularity?.level) {
+        RegularityLevel.EXCELLENT -> TrackingStartGreen
+        RegularityLevel.GOOD -> MaterialTheme.colorScheme.primary
+        RegularityLevel.MODERATE -> WarmAmberTertiary
+        RegularityLevel.IRREGULAR -> MaterialTheme.colorScheme.error
+        null -> MaterialTheme.colorScheme.primary
+    }
+
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -325,59 +346,109 @@ private fun HeroRegularityGlassCard(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), CircleShape),
+                            .background(accentColor.copy(alpha = 0.2f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = accentColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Régularité",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column {
+                        Text(
+                            text = "Synthèse & Régularité",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (regularity?.isPreliminary == true) {
+                            Text(
+                                text = "Estimation préliminaire (< 7 nuits)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
-                if (regularityScore != null && regularityLabel != null) {
+                if (regularity != null && regularityLabel != null) {
                     GlassPill {
                         Text(
-                            text = "$regularityScore % • $regularityLabel",
+                            text = "${regularity.score} % • $regularityLabel",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            color = accentColor
+                        )
+                    }
+                } else {
+                    GlassPill {
+                        Text(
+                            text = "Min. 3 nuits",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            if (regularityScore != null) {
+            if (regularity != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                val progress = (regularityScore / 100f).coerceIn(0f, 1f)
+                val progress = (regularity.score / 100f).coerceIn(0f, 1f)
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accentColor,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                 )
             }
 
+            if (!synthesisSummary.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = synthesisSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
+            }
+
+            if (shortestNightMs != null && longestNightMs != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassPill {
+                        Text(
+                            text = "Min ${formatDurationMs(shortestNightMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    GlassPill {
+                        Text(
+                            text = "Max ${formatDurationMs(longestNightMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
-            val totalH = totalHoursSlept.toInt()
-            val totalM = ((totalHoursSlept - totalH) * 60).roundToInt()
+            val totalMinutes = (totalHoursSlept * 60.0).roundToInt()
+            val totalH = totalMinutes / 60
+            val totalM = totalMinutes % 60
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Cumul : ${totalH}h ${totalM}min",
+                    text = "Cumul : ${totalH}h %02dmin".format(Locale.FRENCH, totalM),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -391,16 +462,26 @@ private fun HeroRegularityGlassCard(
     }
 }
 
+private fun formatDurationMs(durationMs: Long): String {
+    val totalMins = (durationMs / 60_000L).coerceAtLeast(0L)
+    val h = totalMins / 60
+    val m = totalMins % 60
+    return if (h > 0) "${h}h%02d".format(Locale.FRENCH, m) else "${m}min"
+}
+
 @Composable
 private fun WeekdayWeekendGlassCard(
     weekdayHours: Double,
     weekendHours: Double,
-    deltaMinutes: Int
+    deltaMinutes: Int,
+    socialJetlag: SocialJetlag?
 ) {
-    val weekdayH = weekdayHours.toInt()
-    val weekdayM = ((weekdayHours - weekdayH) * 60).roundToInt()
-    val weekendH = weekendHours.toInt()
-    val weekendM = ((weekendHours - weekendH) * 60).roundToInt()
+    val weekdayTotalM = (weekdayHours * 60.0).roundToInt()
+    val weekdayH = weekdayTotalM / 60
+    val weekdayM = weekdayTotalM % 60
+    val weekendTotalM = (weekendHours * 60.0).roundToInt()
+    val weekendH = weekendTotalM / 60
+    val weekendM = weekendTotalM % 60
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -443,7 +524,7 @@ private fun WeekdayWeekendGlassCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${weekdayH}h ${weekdayM}min",
+                        text = "${weekdayH}h %02dmin".format(Locale.FRENCH, weekdayM),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -459,10 +540,56 @@ private fun WeekdayWeekendGlassCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${weekendH}h ${weekendM}min",
+                        text = "${weekendH}h %02dmin".format(Locale.FRENCH, weekendM),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+
+            if (socialJetlag != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(10.dp))
+                val shift = socialJetlag.shiftMinutes
+                val absShift = kotlin.math.abs(shift)
+                val shiftFormatted = when {
+                    absShift < 15 -> "Aligné"
+                    else -> {
+                        val sign = if (shift > 0) "+" else "-"
+                        val sh = absShift / 60
+                        val sm = absShift % 60
+                        if (sh > 0 && sm > 0) "${sign}${sh}h%02d".format(Locale.FRENCH, sm)
+                        else if (sh > 0) "${sign}${sh}h"
+                        else "${sign}${sm} min"
+                    }
+                }
+                val wkMid = String.format(Locale.FRENCH, "%02dh%02d", socialJetlag.weekdayMidSleep.hour, socialJetlag.weekdayMidSleep.minute)
+                val weMid = String.format(Locale.FRENCH, "%02dh%02d", socialJetlag.weekendMidSleep.hour, socialJetlag.weekendMidSleep.minute)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Décalage social (milieu de nuit)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$wkMid → $weMid",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    GlassPill {
+                        Text(
+                            text = shiftFormatted,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (absShift >= 60) WarmAmberTertiary else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

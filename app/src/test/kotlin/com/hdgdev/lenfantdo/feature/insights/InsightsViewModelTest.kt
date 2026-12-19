@@ -123,6 +123,35 @@ class InsightsViewModelTest {
         assertNotNull(state.chartBars.first().customLabel)
         // Coverage analytics must include all sessions
         assertEquals(2, state.analytics?.totalSessionsCount)
+        // Total hours slept must reflect actual sum (16h), not sum of monthly averages
+        assertEquals(16.0, state.totalHoursSlept, 0.01)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun lastYear_totalHoursAndWeekdayVsWeekendUseConsolidatedNightsNotMonthlyBars() = testScope.runTest {
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        val now = Instant.now()
+        // Insert 3 nights of 8h each in recent days
+        val sessions = (0L..2L).map { offset ->
+            val stop = now.minus(offset, ChronoUnit.DAYS)
+            val start = stop.minus(8, ChronoUnit.HOURS)
+            SleepSession(id = offset + 1, startEpochMs = start.toEpochMilli(), stopEpochMs = stop.toEpochMilli())
+        }
+        fakeRepo.insertSessions(sessions)
+        advanceUntilIdle()
+
+        viewModel.selectPeriod(PeriodOption.LAST_YEAR)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(24.0, state.totalHoursSlept, 0.01)
+        assertNotNull(state.regularity)
+        assertEquals(100, state.regularityScore)
+        assertEquals("Excellente", state.regularityLabel)
+        assertNotNull(state.synthesisSummary)
         collectJob.cancel()
     }
 }

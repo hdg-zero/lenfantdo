@@ -33,7 +33,11 @@ data class PeriodSleepAnalytics(
     val bedtimeCircular: CircularTimeSummary,
     val wakeTimeCircular: CircularTimeSummary,
     val averageRating: Double?,
-    val averageWakeups: Double
+    val averageWakeups: Double,
+    val nights: List<NightSummary> = emptyList(),
+    val totalSleepMs: Long = 0L,
+    val regularity: RegularityResult? = null,
+    val socialJetlag: SocialJetlag? = null
 )
 
 object CoverageCalculator {
@@ -77,16 +81,21 @@ object CoverageCalculator {
             .map { SleepDateResolver.resolve(it, zoneId, strategy) }
             .filter { it.logicalDate in startDate..endDate }
 
-        val trackedDates = resolvedSessions.map { it.logicalDate }.toSet()
+        val nights = SleepRegularityCalculator.consolidateNights(resolvedSessions)
+        val trackedDates = nights.map { it.date }.toSet()
         val coverage = calculateCoverage(startDate, endDate, trackedDates)
 
-        val durationSummary = resolvedSessions.map { it.session.durationMs }.welfordStatsOfLong()
+        val durationSummary = nights.map { it.totalSleepMs }.welfordStatsOfLong()
+        val totalSleepMs = nights.sumOf { it.totalSleepMs }
 
-        val bedtimes = resolvedSessions.map { it.startTime }
+        val bedtimes = nights.map { it.mainBedtime }
         val bedtimeCirc = CircularTimeStatistics.compute(bedtimes)
 
-        val wakeTimes = resolvedSessions.map { it.stopTime }
+        val wakeTimes = nights.map { it.mainWakeTime }
         val wakeTimeCirc = CircularTimeStatistics.compute(wakeTimes)
+
+        val regularity = SleepRegularityCalculator.computeRegularity(nights)
+        val socialJetlag = SleepRegularityCalculator.computeSocialJetlag(nights)
 
         val ratings = resolvedSessions.mapNotNull { it.session.rating }
         val avgRating = if (ratings.isNotEmpty()) ratings.average() else null
@@ -101,7 +110,11 @@ object CoverageCalculator {
             bedtimeCircular = bedtimeCirc,
             wakeTimeCircular = wakeTimeCirc,
             averageRating = avgRating,
-            averageWakeups = avgWakeups
+            averageWakeups = avgWakeups,
+            nights = nights,
+            totalSleepMs = totalSleepMs,
+            regularity = regularity,
+            socialJetlag = socialJetlag
         )
     }
 }

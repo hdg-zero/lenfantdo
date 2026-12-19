@@ -12,7 +12,10 @@ import androidx.lifecycle.viewModelScope
 import com.hdgdev.lenfantdo.domain.analytics.CoverageCalculator
 import com.hdgdev.lenfantdo.domain.analytics.DateResolutionStrategy
 import com.hdgdev.lenfantdo.domain.analytics.PeriodSleepAnalytics
+import com.hdgdev.lenfantdo.domain.analytics.RegularityLevel
+import com.hdgdev.lenfantdo.domain.analytics.RegularityResult
 import com.hdgdev.lenfantdo.domain.analytics.SleepDateResolver
+import com.hdgdev.lenfantdo.domain.analytics.SocialJetlag
 import com.hdgdev.lenfantdo.domain.repository.SleepRepository
 import com.hdgdev.lenfantdo.tracking.TrackingManager
 import com.hdgdev.lenfantdo.ui.component.PeriodOption
@@ -52,11 +55,18 @@ data class InsightsUiState(
     val chartBars: List<DailyChartBar> = emptyList(),
     val totalRecordedSessions: Int = 0,
     val hasEnoughData: Boolean = false,
+    val regularity: RegularityResult? = null,
     val regularityScore: Int? = null,
     val regularityLabel: String? = null,
+    val bedtimeSdMinutes: Int? = null,
+    val wakeTimeSdMinutes: Int? = null,
     val weekdayMeanHours: Double? = null,
     val weekendMeanHours: Double? = null,
     val weekdayWeekendDeltaMinutes: Int? = null,
+    val socialJetlag: SocialJetlag? = null,
+    val shortestNightMs: Long? = null,
+    val longestNightMs: Long? = null,
+    val synthesisSummary: String? = null,
     val totalHoursSlept: Double = 0.0
 )
 
@@ -219,34 +229,49 @@ class InsightsViewModel @JvmOverloads constructor(
             }
         }
 
-        // Regularity score derived from circular concentration R
-        val rBed = analytics.bedtimeCircular.resultantVectorLength
-        val rWake = analytics.wakeTimeCircular.resultantVectorLength
-        val rCombined = (rBed + rWake) / 2.0
-        val regularityScore = if (analytics.totalSessionsCount >= 2) {
-            (rCombined * 100.0).roundToInt().coerceIn(0, 100)
-        } else null
-
-        val regularityLabel = regularityScore?.let { score ->
-            when {
-                score >= 85 -> "Excellente"
-                score >= 70 -> "Bonne"
-                score >= 50 -> "Modérée"
-                else -> "Variable"
+        val regularity = analytics.regularity
+        val regularityScore = regularity?.score
+        val regularityLabel = regularity?.level?.let { level ->
+            when (level) {
+                RegularityLevel.EXCELLENT -> "Excellente"
+                RegularityLevel.GOOD -> "Bonne"
+                RegularityLevel.MODERATE -> "Modérée"
+                RegularityLevel.IRREGULAR -> "Irrégulière"
             }
         }
 
-        val trackedBars = chartBars.filter { it.isTracked }
-        val weekdayBars = trackedBars.filter { it.date.dayOfWeek.value in 1..5 }
-        val weekendBars = trackedBars.filter { it.date.dayOfWeek.value in 6..7 }
-
-        val weekdayMean = if (weekdayBars.isNotEmpty()) weekdayBars.map { it.durationHours }.average() else null
-        val weekendMean = if (weekendBars.isNotEmpty()) weekendBars.map { it.durationHours }.average() else null
-        val deltaWeekdayWeekend = if (weekdayMean != null && weekendMean != null) {
-            ((weekendMean - weekdayMean) * 60).roundToInt()
+        val hasSpread = analytics.nights.size >= 2
+        val bedtimeSdMinutes = if (hasSpread) {
+            analytics.bedtimeCircular.circularStandardDeviationStdHours?.times(60.0)?.roundToInt()
+        } else null
+        val wakeTimeSdMinutes = if (hasSpread) {
+            analytics.wakeTimeCircular.circularStandardDeviationStdHours?.times(60.0)?.roundToInt()
         } else null
 
-        val totalHours = chartBars.sumOf { it.durationHours }
+        // Weekday vs weekend computed on consolidated nights (works accurately on 1-year / all-time too)
+        val weekdayNights = analytics.nights.filterNot { it.isWeekend }
+        val weekendNights = analytics.nights.filter { it.isWeekend }
+
+        val weekdayMean = if (weekdayNights.isNotEmpty()) {
+            weekdayNights.map { it.totalSleepMs / 3_600_000.0 }.average()
+        } else null
+        val weekendMean = if (weekendNights.isNotEmpty()) {
+            weekendNights.map { it.totalSleepMs / 3_600_000.0 }.average()
+        } else null
+        val deltaWeekdayWeekend = if (weekdayMean != null && weekendMean != null) {
+            ((weekendMean - weekdayMean) * 60.0).roundToInt()
+        } else null
+
+        val totalHours = analytics.totalSleepMs / 3_600_000.0
+        val shortestNightMs = if (hasSpread) analytics.durationSummaryMs.min?.roundToLong() else null
+        val longestNightMs = if (hasSpread) analytics.durationSummaryMs.max?.roundToLong() else null
+
+        val synthesisSummary = buildSynthesisSummary(
+            regularity = regularity,
+            socialJetlag = analytics.socialJetlag,
+            deltaWeekdayWeekend = deltaWeekdayWeekend,
+            nightsCount = analytics.nights.size
+        )
 
         InsightsUiState(
             selectedPeriod = period,
@@ -254,11 +279,18 @@ class InsightsViewModel @JvmOverloads constructor(
             chartBars = chartBars,
             totalRecordedSessions = allSessions.size,
             hasEnoughData = analytics.totalSessionsCount > 0,
+            regularity = regularity,
             regularityScore = regularityScore,
             regularityLabel = regularityLabel,
+            bedtimeSdMinutes = bedtimeSdMinutes,
+            wakeTimeSdMinutes = wakeTimeSdMinutes,
             weekdayMeanHours = weekdayMean,
             weekendMeanHours = weekendMean,
             weekdayWeekendDeltaMinutes = deltaWeekdayWeekend,
+            socialJetlag = analytics.socialJetlag,
+            shortestNightMs = shortestNightMs,
+            longestNightMs = longestNightMs,
+            synthesisSummary = synthesisSummary,
             totalHoursSlept = totalHours
         )
     }.stateIn(
@@ -269,5 +301,60 @@ class InsightsViewModel @JvmOverloads constructor(
 
     fun selectPeriod(period: PeriodOption) {
         _selectedPeriod.value = period
+    }
+
+    private fun buildSynthesisSummary(
+        regularity: RegularityResult?,
+        socialJetlag: SocialJetlag?,
+        deltaWeekdayWeekend: Int?,
+        nightsCount: Int
+    ): String {
+        if (regularity == null) {
+            val remaining = (com.hdgdev.lenfantdo.domain.analytics.SleepRegularityCalculator.MIN_NIGHTS - nightsCount).coerceAtLeast(1)
+            return "Encore $remaining nuit(s) sur cette période pour évaluer votre régularité."
+        }
+
+        val timingPhrase = when (regularity.level) {
+            RegularityLevel.EXCELLENT ->
+                "Rythme très stable (± ${regularity.combinedSdMinutes} min en moyenne)."
+            RegularityLevel.GOOD ->
+                "Horaires globalement réguliers (± ${regularity.combinedSdMinutes} min)."
+            RegularityLevel.MODERATE -> {
+                val mainDriver = if (regularity.bedtimeSdMinutes > regularity.wakeTimeSdMinutes + 10) {
+                    "surtout au coucher (± ${regularity.bedtimeSdMinutes} min)"
+                } else if (regularity.wakeTimeSdMinutes > regularity.bedtimeSdMinutes + 10) {
+                    "surtout au réveil (± ${regularity.wakeTimeSdMinutes} min)"
+                } else {
+                    "± ${regularity.combinedSdMinutes} min"
+                }
+                "Horaires variables ($mainDriver)."
+            }
+            RegularityLevel.IRREGULAR ->
+                "Horaires très dispersés (± ${regularity.combinedSdMinutes} min entre les nuits)."
+        }
+
+        val jetlagPhrase = socialJetlag?.let { jl ->
+            val absShift = kotlin.math.abs(jl.shiftMinutes)
+            if (absShift >= 45) {
+                val dir = if (jl.shiftMinutes > 0) "plus tard" else "plus tôt"
+                " Décalage week-end de ${formatMinutes(absShift)} $dir."
+            } else null
+        } ?: deltaWeekdayWeekend?.let { delta ->
+            if (delta >= 45) {
+                " Rattrapage week-end de +${formatMinutes(delta)}."
+            } else null
+        } ?: ""
+
+        return timingPhrase + jetlagPhrase
+    }
+
+    private fun formatMinutes(minutes: Int): String {
+        val h = minutes / 60
+        val m = minutes % 60
+        return when {
+            h > 0 && m > 0 -> "${h}h%02d".format(Locale.FRENCH, m)
+            h > 0 -> "${h}h"
+            else -> "${m} min"
+        }
     }
 }
