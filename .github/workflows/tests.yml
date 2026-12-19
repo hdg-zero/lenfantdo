@@ -57,22 +57,12 @@ jobs:
         if: always()
         run: rm -f app/keystore/plees_keystore.jks
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-artifacts-${{ github.sha }}
-          retention-days: 14
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-            app/build/outputs/mapping/release/mapping.txt
-
       - name: Upload test & lint reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-lint-reports-${{ github.sha }}
-          retention-days: 7
+          retention-days: 1
           path: |
             **/build/reports/tests/
             **/build/reports/lint-results*.html
