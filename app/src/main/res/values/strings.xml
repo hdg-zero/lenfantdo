@@ -48,6 +48,13 @@
     <string name="wakeup_reminder_message">Good morning! Don\'t forget to stop tracking if you haven\'t already.</string>
     <string name="default_reminder_title">Reminder</string>
     <string name="default_reminder_message">Time for your sleep reminder.</string>
-    <string name="widget_start_stop">Start / Stop</string>
+    <string name="widget_start_stop">Start / Stop Night</string>
+    <string name="widget_description">Start or stop sleep tracking in one tap from your home screen.</string>
+    <string name="widget_ready_title">Ready to sleep</string>
+    <string name="widget_night_active_title">Night in progress</string>
+    <string name="widget_tap_to_start">Tap to start tracking</string>
+    <string name="widget_since_time">Since %s</string>
+    <string name="widget_btn_start">Start</string>
+    <string name="widget_btn_stop">Stop</string>
     <string name="dismiss">Dismiss</string>
 </resources>

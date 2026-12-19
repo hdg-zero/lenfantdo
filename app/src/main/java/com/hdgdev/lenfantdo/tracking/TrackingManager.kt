@@ -15,6 +15,7 @@ import com.hdgdev.lenfantdo.domain.repository.SleepRepository
 import com.hdgdev.lenfantdo.domain.usecase.CancelTrackingUseCase
 import com.hdgdev.lenfantdo.domain.usecase.StartTrackingUseCase
 import com.hdgdev.lenfantdo.domain.usecase.StopTrackingUseCase
+import com.hdgdev.lenfantdo.platform.ToggleWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,7 @@ class TrackingManager internal constructor(
         val result = startTrackingUseCase(startEpochMs)
         if (result.isSuccess) {
             notificationManager?.showTrackingNotification(startEpochMs)
+            context?.let { ToggleWidget.requestUpdate(it) }
         }
         return result
     }
@@ -53,6 +55,7 @@ class TrackingManager internal constructor(
         val result = stopTrackingUseCase(stopEpochMs, rating, note, wakeups)
         if (result.isSuccess) {
             notificationManager?.cancelNotification()
+            context?.let { ToggleWidget.requestUpdate(it) }
         }
         return result
     }
@@ -61,6 +64,7 @@ class TrackingManager internal constructor(
         val result = cancelTrackingUseCase()
         if (result.isSuccess) {
             notificationManager?.cancelNotification()
+            context?.let { ToggleWidget.requestUpdate(it) }
         }
         return result
     }
@@ -73,6 +77,7 @@ class TrackingManager internal constructor(
             } else {
                 notificationManager?.cancelNotification()
             }
+            context?.let { ToggleWidget.requestUpdate(it) }
         }
     }
 

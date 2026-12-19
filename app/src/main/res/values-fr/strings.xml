@@ -37,5 +37,12 @@
     <string name="wakeup_reminder_message">Bonjour ! N\'oubliez pas d\'arrêter le suivi si ce n\'est pas déjà fait.</string>
     <string name="default_reminder_title">Rappel sommeil</string>
     <string name="default_reminder_message">Il est temps pour votre rappel de sommeil.</string>
-    <string name="widget_start_stop">Démarrer / Arrêter</string>
+    <string name="widget_start_stop">Démarrer / Arrêter la nuit</string>
+    <string name="widget_description">Déclenchez ou arrêtez votre nuit en un geste depuis l\'écran d\'accueil.</string>
+    <string name="widget_ready_title">Prêt à dormir</string>
+    <string name="widget_night_active_title">Nuit en cours</string>
+    <string name="widget_tap_to_start">Appuyez pour démarrer</string>
+    <string name="widget_since_time">Depuis %s</string>
+    <string name="widget_btn_start">Démarrer</string>
+    <string name="widget_btn_stop">Arrêter</string>
 </resources>
